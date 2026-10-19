@@ -58,3 +58,86 @@ module Float64
   predicate gt [@inline:trivial] (a: t) (b: t) = Float64Logic.gt (to_logic a) (to_logic b)
   predicate ge [@inline:trivial] (a: t) (b: t) = Float64Logic.ge (to_logic a) (to_logic b)
 end
+(* Casts between the floats and the integers, and between the two formats.
+   Only code that casts imports this module, so that the modules above, and
+   the proofs of the code that uses them, stay as they are. They cannot live
+   in `Float32` or `Float64` anyway: `ieee_float.FloatConverter` uses both, so
+   hosting the conversions between the formats in either would make them
+   mutually dependent. *)
+module FloatConvert
+  use int.Int
+  use real.FromInt
+  use ieee_float.FloatConverter
+  use Float32Logic as L32
+  use Float64Logic as L64
+  use Float32 as F32
+  use Float64 as F64
+
+  (* `iN as fN`: total on every int, rounding to nearest-even. The result is
+     never a NaN, so it is the single float with that value. *)
+  function f32_of_int (i: int) : F32.t = F32.from_logic (L32.of_int RNE i)
+  function f64_of_int (i: int) : F64.t = F64.from_logic (L64.of_int RNE i)
+
+  (* Whether `f32_of_int` of this integer stays finite. Only `u128 as f32` can
+     fail it — every other integer type's range fits inside both float
+     formats — so only that cast is guarded by it. *)
+  predicate f32_of_int_in_range (i: int) = L32.no_overflow RNE (FromInt.from_int i)
+
+  (* `fN as iN`: truncation toward zero, matching Rust `as`. Why3 leaves the
+     result uninterpreted on infinities and NaN (ieee_float.mlw, `to_int`), so a
+     program-level `as` asserts `fN_is_finite a /\ IntN.in_bounds (fN_to_int a)`
+     first — Rust's exact condition — instead of saturating. `t'isFinite`, not
+     `is_finite`: GenericFloat's clone substitutes `is_finite` by this
+     built-in, so only it is exported. *)
+  predicate f32_is_finite (a: F32.t) = L32.t'isFinite (F32.to_logic a)
+  predicate f64_is_finite (a: F64.t) = L64.t'isFinite (F64.to_logic a)
+  function f32_to_int (a: F32.t) : int = L32.to_int RTZ (F32.to_logic a)
+  function f64_to_int (a: F64.t) : int = L64.to_int RTZ (F64.to_logic a)
+
+  (* `of_int` and `to_int` have no SMT-LIB counterpart, and the solvers'
+     float driver drops every ieee_float axiom ("remove allprops"), theirs
+     with them: restated here, for the integers each format holds exactly. *)
+  axiom f32_of_int_exact: forall i:int [L32.of_int RNE i].
+    - 16777216 <= i <= 16777216 ->
+      L32.t'isFinite (L32.of_int RNE i) /\ L32.t'real (L32.of_int RNE i) = FromInt.from_int i
+
+  axiom f32_to_int_exact: forall a:L32.t [L32.to_int RTZ a].
+    L32.t'isFinite a -> L32.is_int a -> L32.t'real a = FromInt.from_int (L32.to_int RTZ a)
+
+  axiom f64_of_int_exact: forall i:int [L64.of_int RNE i].
+    - 9007199254740992 <= i <= 9007199254740992 ->
+      L64.t'isFinite (L64.of_int RNE i) /\ L64.t'real (L64.of_int RNE i) = FromInt.from_int i
+
+  axiom f64_to_int_exact: forall a:L64.t [L64.to_int RTZ a].
+    L64.t'isFinite a -> L64.is_int a -> L64.t'real a = FromInt.from_int (L64.to_int RTZ a)
+
+  (* `f32 as f64` and `f64 as f32` in logic. Like `neg`, only their value is
+     specified: the bits of a NaN result are not. *)
+  function to_float64 (a: F32.t) : F64.t
+  axiom to_float64_logic: forall a: F32.t [to_float64 a].
+    F64.to_logic (to_float64 a) = FloatConverter.to_float64 RNE (F32.to_logic a)
+
+  function to_float32 (a: F64.t) : F32.t
+  axiom to_float32_logic: forall a: F64.t [to_float32 a].
+    F32.to_logic (to_float32 a) = FloatConverter.to_float32 RNE (F64.to_logic a)
+
+  (* The same casts in programs, whose NaN results are nondeterministic like
+     those of the arithmetic. `f32 as f64` is exact:
+     `FloatConverter.to_float64_exact` gives
+     `L64.t'real (to_float64 m x) = L32.t'real x` for finite `x`, so the
+     widening cast carries no obligation. `f64 as f32` is lossy:
+     `FloatConverter.to_float32_conv` is stated under
+     `L32.no_overflow m (L64.t'real x)`, which is exactly the guard the
+     program-level cast must discharge. *)
+  let cast_to_float64 (a: F32.t)
+    (ret (result: F64.t) { F64.to_logic result = FloatConverter.to_float64 RNE (F32.to_logic a) }) = any
+  let cast_to_float32 (a: F64.t)
+    (ret (result: F32.t) { F32.to_logic result = FloatConverter.to_float32 RNE (F64.to_logic a) }) = any
+
+  (* design: narrowing is strict — a value that would round to infinity fails
+     verification instead of quietly becoming inf. Ceiling: this rejects code
+     that relies on overflow to infinity; the upgrade path is a
+     `wrapping_`-style total escape hatch, not a relaxation of this predicate. *)
+  predicate narrowing_in_range (a: F64.t) =
+    L64.t'isFinite (F64.to_logic a) /\ L32.no_overflow RNE (L64.t'real (F64.to_logic a))
+end

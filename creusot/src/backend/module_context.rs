@@ -45,6 +45,13 @@ use dependency::{DepName, Dependency};
 pub enum PreMod {
     F(FloatTy),      // Machine floats
     FLogic(FloatTy), // Logic floats (all NaNs are merged)
+    /// Conversions between the two float formats. A module of its own because
+    /// `ieee_float.FloatConverter` uses both, so hosting `to_float32` /
+    /// `to_float64` in either `Float32` or `Float64` would make those two
+    /// prelude modules mutually dependent. It is therefore *not* reachable
+    /// from `ty_to_prelude`, which maps a single `Ty`; the float cast lowering
+    /// selects it from the source/target pair instead.
+    FloatConvert,
     I(IntTy),
     U(UintTy),
     Int,
@@ -177,6 +184,7 @@ pub(crate) trait Namer<'tcx> {
             (PreMod::F(f) | PreMod::FLogic(f), _) => {
                 self.tcx().crash_and_error(DUMMY_SP, format!("Unsupported {}", f.name_str()))
             }
+            (PreMod::FloatConvert, _) => &["creusot", "float", "FloatConvert"],
             (PreMod::Int, _) => &["int", "Int"],
             (PreMod::I(i), bw) => {
                 let width =
