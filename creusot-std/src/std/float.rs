@@ -18,6 +18,7 @@ use crate::{
     logic::{
         F32Logic, F64Logic,
         ops::{AddLogic, DivLogic, MulLogic, NegLogic, SubLogic},
+        real::Real,
     },
     prelude::*,
 };
@@ -292,3 +293,100 @@ float_spec!(
     "creusot.float.Float64.neg",
     "f64_from_bits_logic"
 );
+
+/// Specifications of the methods whose result IEEE 754 defines exactly, each stated through
+/// [`F32Logic`] (resp. [`F64Logic`]). Every extern spec is trusted, so each postcondition must
+/// hold for *every* result Rust permits: orderings use IEEE `<` only, which stays true whichever
+/// sign of zero an operation returns.
+///
+/// Deliberately absent: `exp`, `ln`, `tanh` and the other math-library functions. Rust documents
+/// their precision as non-deterministic — it may differ even between two calls in one execution —
+/// so no deterministic contract is true of them. A crate that needs to reason about their results
+/// states its own extern specs as explicit assumptions; a specification here would make that
+/// impossible, since a function carries only one.
+macro_rules! spec_float_methods {
+    ($float:ident, $logic:ident, $from:ident) => {
+        extern_spec! {
+            impl $float {
+                /// Exactly the NaN class.
+                #[allow(dead_code)]
+                #[ensures(result == $logic::$from(self).is_nan())]
+                fn is_nan(self) -> bool;
+
+                /// Neither infinite nor NaN.
+                #[allow(dead_code)]
+                #[ensures(result == $logic::$from(self).is_finite())]
+                fn is_finite(self) -> bool;
+
+                /// IEEE absolute value. Exact.
+                #[allow(dead_code)]
+                #[ensures($logic::$from(result) == $logic::$from(self).abs())]
+                fn abs(self) -> $float;
+
+                /// IEEE `maximumNumber` on NaNs, `maxNum` on signed zeros, as Rust documents. Both
+                /// NaN gives a NaN whose payload Rust picks by its arithmetic rules, so no equality
+                /// with either input is claimed there. Otherwise the result is one of the
+                /// arguments — either one when they compare equal, as for `+0` and `-0` — the
+                /// non-NaN one when exactly one is NaN, and not IEEE-less than either.
+                #[allow(dead_code)]
+                #[ensures($logic::$from(self).is_nan() && $logic::$from(other).is_nan()
+                    ==> $logic::$from(result).is_nan())]
+                #[ensures(!($logic::$from(self).is_nan() && $logic::$from(other).is_nan())
+                    ==> result == self || result == other)]
+                #[ensures($logic::$from(self).is_nan() && !$logic::$from(other).is_nan()
+                    ==> result == other)]
+                #[ensures(!$logic::$from(self).is_nan() && $logic::$from(other).is_nan()
+                    ==> result == self)]
+                #[ensures(!$logic::$from(self).is_nan() && !$logic::$from(other).is_nan()
+                    ==> !(result < self) && !(result < other))]
+                fn max(self, other: $float) -> $float;
+            }
+        }
+    };
+}
+
+spec_float_methods!(f32, F32Logic, from_f32);
+spec_float_methods!(f64, F64Logic, from_f64);
+
+/// The methods defined in `std` rather than `core`, so only present — and only specifiable — when
+/// this crate is built with its `std` feature.
+macro_rules! spec_float_std {
+    ($float:ident, $logic:ident, $from:ident) => {
+        extern_spec! {
+            impl $float {
+                /// Rounding to integral, ties to even. Exact. A finite `self` lies within a half
+                /// of the result: IEEE 754's `roundToIntegralTiesToEven` picks a nearest integer,
+                /// which Why3 axiomatizes only for ties away from zero, and which the solvers do
+                /// not derive from the float theory.
+                #[allow(dead_code)]
+                #[ensures($logic::$from(result) == $logic::$from(self).round_ties_even())]
+                #[ensures($logic::$from(self).is_finite()
+                    ==> Real::from_int(2) * $logic::$from(result).to_real() - Real::from_int(1)
+                        <= Real::from_int(2) * $logic::$from(self).to_real())]
+                #[ensures($logic::$from(self).is_finite()
+                    ==> Real::from_int(2) * $logic::$from(self).to_real()
+                        <= Real::from_int(2) * $logic::$from(result).to_real() + Real::from_int(1))]
+                fn round_ties_even(self) -> $float;
+
+                /// Correctly rounded square root. Rust documents the result as "the rounded
+                /// infinite-precision result", specified by IEEE 754 as `squareRoot` and
+                /// "guaranteed not to change".
+                #[allow(dead_code)]
+                #[ensures($logic::$from(result) == $logic::$from(self).sqrt())]
+                fn sqrt(self) -> $float;
+
+                /// `self · a + b` with a single rounding: IEEE `fusedMultiplyAdd`. Rust documents
+                /// `mul_add` as computing `(self * a) + b` with only one rounding error.
+                #[allow(dead_code)]
+                #[ensures($logic::$from(result)
+                    == $logic::$from(self).mul_add($logic::$from(a), $logic::$from(b)))]
+                fn mul_add(self, a: $float, b: $float) -> $float;
+            }
+        }
+    };
+}
+
+#[cfg(feature = "std")]
+spec_float_std!(f32, F32Logic, from_f32);
+#[cfg(feature = "std")]
+spec_float_std!(f64, F64Logic, from_f64);

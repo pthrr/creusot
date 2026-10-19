@@ -19,6 +19,8 @@ pub mod seq;
 mod set;
 mod well_founded;
 
+#[cfg(creusot)]
+pub use self::float::narrows_to_f32;
 pub use self::{
     float::{F32Logic, F64Logic},
     fmap::FMap,
