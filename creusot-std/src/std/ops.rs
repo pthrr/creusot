@@ -659,6 +659,7 @@ impl<Idx> RangeInclusiveExt<Idx> for RangeInclusive<Idx> {
 
 extern_spec! {
     impl<Idx> RangeInclusive<Idx> {
+        #[check(terminates)]
         #[ensures(result.start_log() == start)]
         #[ensures(result.end_log() == end)]
         #[ensures(start.deep_model() <= end.deep_model() ==> !result.is_empty_log())]

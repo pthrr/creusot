@@ -165,9 +165,11 @@ macro_rules! float_spec {
 
         extern_spec! {
             impl $float {
+                #[check(terminates)]
                 #[logic_alias($float::to_bits_logic)]
                 fn to_bits(self) -> $bits;
 
+                #[check(terminates)]
                 #[logic_alias($float::from_bits_logic)]
                 fn from_bits(v: $bits) -> $float;
             }
@@ -310,16 +312,19 @@ macro_rules! spec_float_methods {
             impl $float {
                 /// Exactly the NaN class.
                 #[allow(dead_code)]
+                #[check(terminates)]
                 #[ensures(result == $logic::$from(self).is_nan())]
                 fn is_nan(self) -> bool;
 
                 /// Neither infinite nor NaN.
                 #[allow(dead_code)]
+                #[check(terminates)]
                 #[ensures(result == $logic::$from(self).is_finite())]
                 fn is_finite(self) -> bool;
 
                 /// IEEE absolute value. Exact.
                 #[allow(dead_code)]
+                #[check(terminates)]
                 #[ensures($logic::$from(result) == $logic::$from(self).abs())]
                 fn abs(self) -> $float;
 
@@ -329,6 +334,7 @@ macro_rules! spec_float_methods {
                 /// arguments — either one when they compare equal, as for `+0` and `-0` — the
                 /// non-NaN one when exactly one is NaN, and not IEEE-less than either.
                 #[allow(dead_code)]
+                #[check(terminates)]
                 #[ensures($logic::$from(self).is_nan() && $logic::$from(other).is_nan()
                     ==> $logic::$from(result).is_nan())]
                 #[ensures(!($logic::$from(self).is_nan() && $logic::$from(other).is_nan())
@@ -359,6 +365,7 @@ macro_rules! spec_float_std {
                 /// which Why3 axiomatizes only for ties away from zero, and which the solvers do
                 /// not derive from the float theory.
                 #[allow(dead_code)]
+                #[check(terminates)]
                 #[ensures($logic::$from(result) == $logic::$from(self).round_ties_even())]
                 #[ensures($logic::$from(self).is_finite()
                     ==> Real::from_int(2) * $logic::$from(result).to_real() - Real::from_int(1)
@@ -372,12 +379,14 @@ macro_rules! spec_float_std {
                 /// infinite-precision result", specified by IEEE 754 as `squareRoot` and
                 /// "guaranteed not to change".
                 #[allow(dead_code)]
+                #[check(terminates)]
                 #[ensures($logic::$from(result) == $logic::$from(self).sqrt())]
                 fn sqrt(self) -> $float;
 
                 /// `self · a + b` with a single rounding: IEEE `fusedMultiplyAdd`. Rust documents
                 /// `mul_add` as computing `(self * a) + b` with only one rounding error.
                 #[allow(dead_code)]
+                #[check(terminates)]
                 #[ensures($logic::$from(result)
                     == $logic::$from(self).mul_add($logic::$from(a), $logic::$from(b)))]
                 fn mul_add(self, a: $float, b: $float) -> $float;

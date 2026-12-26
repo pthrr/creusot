@@ -9,7 +9,7 @@ module Float32
   function from_logic (x: Float32Logic.t) : t
   function to_logic (x: t) : Float32Logic.t
 
-  axiom to_from_logic: forall x: Float32Logic.t [from_logic x]. to_logic (from_logic x) = x
+  axiom to_from_logic [@rewrite]: forall x: Float32Logic.t [from_logic x]. to_logic (from_logic x) = x
   axiom from_to_logic: forall x: t [to_logic x].
     not Float32Logic.is_nan (to_logic x) -> from_logic (to_logic x) = x
 
@@ -39,7 +39,7 @@ module Float64
   function from_logic (x: Float64Logic.t) : t
   function to_logic (x: t) : Float64Logic.t
 
-  axiom to_from_logic: forall x: Float64Logic.t [from_logic x]. to_logic (from_logic x) = x
+  axiom to_from_logic [@rewrite]: forall x: Float64Logic.t [from_logic x]. to_logic (from_logic x) = x
   axiom from_to_logic: forall x: t [to_logic x].
     not Float64Logic.is_nan (to_logic x) -> from_logic (to_logic x) = x
 
